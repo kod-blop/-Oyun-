@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Köy Koruyucusu: Mobil Pro</title>
+    <style>
+        :root {
+            --neon-blue: #00d2ff;
+            --neon-red: #ff0055;
+            --neon-green: #39ff14;
+            --ui-dark: #121212;
+            --text-gray: #aaa;
+        }
+        body { margin: 0; background: #080808; color: white; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; overflow: hidden; touch-action: none; position: fixed; width: 100%; height: 100%; }
+        
+        /* Üst Panel */
+        #top-bar {
+            height: 50px; background: var(--ui-dark); display: flex; align-items: center; justify-content: space-around;
+            border-bottom: 2px solid #333; box-shadow: 0 5px 15px rgba(0,0,0,0.5); z-index: 100; position: relative; font-weight: bold;
+        }
+
+        #game-canvas {
+            position: relative; width: 100vw; height: calc(100vh - 180px);
+            background: radial-gradient(circle, #1a2a1a 0%, #0d1a0d 100%);
+            overflow: hidden; touch-action: none;
+        }
+
+        /* Yol */
+        .path { position: absolute; background: #222; box-shadow: inset 0 0 10px #000; z-index: 1; border: 1px solid #333; height: 50px; width: 100%; top: 45%; left: 0; }
+
+        /* Düşmanlar */
+        .enemy { position: absolute; width: 32px; height: 32px; font-size: 24px; display: flex; align-items: center; justify-content: center; z-index: 5; }
+
+        /* Kuleler */
+        .tower {
+            position: absolute; width: 44px; height: 44px; background: #1e1e1e; border-radius: 12px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 6; border: 2px solid var(--neon-blue); box-shadow: 0 0 10px rgba(0,210,255,0.3);
+        }
+
+        /* Mermiler */
+        .projectile { position: absolute; border-radius: 50%; z-index: 10; pointer-events: none; width: 8px; height: 8px; background: var(--neon-blue); }
+
+        /* Alt Panel */
+        #bottom-panel {
+            height: 130px; background: var(--ui-dark); display: flex; flex-direction: column; align-items: center; justify-content: space-around;
+            padding: 5px 10px; border-top: 2px solid #333; position: relative;
+        }
+        
+        #controls-row {
+            display: flex; width: 100%; align-items: center; justify-content: space-around;
+        }
+
+        .btn {
+            background: #222; border: 1px solid #444; color: white; padding: 8px; border-radius: 10px;
+            display: flex; flex-direction: column; align-items: center; width: 28%; height: 80px; justify-content: center; font-weight: bold; font-size: 14px;
+        }
+        .btn:active { background: #333; transform: scale(0.95); }
+        .btn.selected { border-color: var(--neon-green); box-shadow: 0 0 10px var(--neon-green); }
+        .btn-price { font-size: 11px; color: #ffcc00; margin-top: 4px; }
+
+        #start-btn {
+            background: var(--neon-green); color: black; border-radius: 50%; width: 60px; height: 60px; border: none; font-weight: bold; font-size: 12px;
+        }
+
+        #village {
+            position: absolute; right: 0; top: 45%; width: 60px; height: 60px;
+            background: #3d0000; border-radius: 10px 0 0 10px; display: flex; align-items: center;
+            justify-content: center; font-size: 35px; z-index: 2; border-left: 3px solid var(--neon-red);
+        }
+
+        /* İMZA YAZISI (Made by Yiğit Efe) */
+        #footer {
+            font-size: 10px; color: var(--text-gray); width: 100%; text-align: center;
+            margin-top: -5px; padding-bottom: 2px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="top-bar">
+        <span>💰 <span id="gold">200</span></span>
+        <span>❤️ <span id="hp">10</span></span>
+        <span>🌊 <span id="wave">1</span></span>
+    </div>
+
+    <div id="game-canvas">
+        <div id="village">🏯</div>
+        <div class="path"></div>
+    </div>
+
+    <div id="bottom-panel">
+        <div id="controls-row">
+            <button id="btn-archer" class="btn" onclick="setMode(this, 'archer', 60)">
+                <span>🏹 Okçu</span>
+                <span class="btn-price">60 Altın</span>
+            </button>
+            <button id="btn-mage" class="btn" onclick="setMode(this, 'mage', 120)">
+                <span>🪄 Büyücü</span>
+                <span class="btn-price">120 Altın</span>
+            </button>
+            <button id="start-btn" onclick="nextWave()">BAŞLA</button>
+        </div>
+        <div id="footer">Made by Yiğit Efe</div>
+    </div>
+
+<script>
+    // --- OYUN MANTIĞI KODLARI (Aynen Kalıyor) ---
+    let gold = 200, hp = 10, wave = 0, currentMode = null, currentCost = 0;
+    let enemies = [], towers = [], projectiles = [];
+
+    const canvas = document.getElementById('game-canvas');
+
+    function setMode(btn, mode, cost) {
+        currentMode = mode;
+        currentCost = cost;
+        document.querySelectorAll('.btn').forEach(b => b.classList.remove('selected'));
+        if(mode !== 'nuke') btn.classList.add('selected');
+    }
+
+    canvas.addEventListener('touchstart', function(e) {
+        e.preventDefault();
+        if (!currentMode) return;
+        const touch = e.touches[0];
+        const rect = canvas.getBoundingClientRect();
+        const x = touch.clientX - rect.left;
+        const y = touch.clientY - rect.top;
+
+        if (y > rect.height * 0.4 && y < rect.height * 0.6) return; // Yola kurulmaz
+
+        if (gold >= currentCost) {
+            createTower(x - 22, y - 22, currentMode);
+            gold -= currentCost;
+            updateUI();
+            currentMode = null;
+            document.querySelectorAll('.btn').forEach(b => b.classList.remove('selected'));
+        }
+    });
+
+    function createTower(x, y, type) {
+        const div = document.createElement('div');
+        div.className = 'tower';
+        div.style.left = x + 'px';
+        div.style.top = y + 'px';
+        div.innerHTML = `<span>${type === 'archer' ? '🏹' : '🪄'}</span>`;
+        canvas.appendChild(div);
+
+        towers.push({
+            div, x: x + 22, y: y + 22, type, lastShot: 0,
+            range: type === 'archer' ? 140 : 100,
+            damage: type === 'archer' ? 15 : 40,
+            reload: type === 'archer' ? 700 : 1400
+        });
+    }
+
+    function spawnEnemy() {
+        const div = document.createElement('div');
+        div.className = 'enemy';
+        div.innerHTML = Math.random() > 0.2 ? '👾' : '👹';
+        canvas.appendChild(div);
+        enemies.push({
+            div, x: -30, y: canvas.offsetHeight * 0.46,
+            hp: 40 + wave * 15, speed: 1.2 + wave * 0.1
+        });
+    }
+
+    function nextWave() {
+        wave++; updateUI();
+        document.getElementById('start-btn').disabled = true;
+        let spawned = 0, count = 5 + wave;
+        let timer = setInterval(() => {
+            spawnEnemy(); spawned++;
+            if(spawned >= count) { clearInterval(timer); document.getElementById('start-btn').disabled = false; }
+        }, 800);
+    }
+
+    function update() {
+        enemies.forEach((en, i) => {
+            en.x += en.speed;
+            en.div.style.left = en.x + 'px'; en.div.style.top = en.y + 'px';
+            if (en.x > canvas.offsetWidth - 60) {
+                hp--; en.div.remove(); enemies.splice(i, 1); updateUI();
+            }
+        });
+        const now = Date.now();
+        towers.forEach(t => {
+            if (now - t.lastShot > t.reload) {
+                let target = enemies.find(en => Math.hypot(en.x - t.x, en.y - t.y) < t.range);
+                if (target) { shoot(t, target); t.lastShot = now; }
+            }
+        });
+        projectiles.forEach((p, i) => {
+            let dx = p.target.x - p.x, dy = p.target.y - p.y, d = Math.hypot(dx, dy);
+            if (d < 10) {
+                p.target.hp -= p.damage; p.div.remove(); projectiles.splice(i, 1);
+                if (p.target.hp <= 0) {
+                    gold += 15; p.target.div.remove(); enemies.splice(enemies.indexOf(p.target), 1); updateUI();
+                }
+            } else { p.x += dx * 0.25; p.y += dy * 0.25; p.div.style.left = p.x + 'px'; p.div.style.top = p.y + 'px'; }
+        });
+        if (hp <= 0) { alert("OYUN BİTTİ!"); location.reload(); }
+        requestAnimationFrame(update);
+    }
+
+    function shoot(t, target) {
+        const div = document.createElement('div');
+        div.className = 'projectile';
+        canvas.appendChild(div);
+        projectiles.push({ div, x: t.x, y: t.y, target, damage: t.damage });
+    }
+
+    function updateUI() {
+        document.getElementById('gold').innerText = gold;
+        document.getElementById('hp').innerText = hp;
+        document.getElementById('wave').innerText = wave;
+    }
+    update();
+</script>
+</body>
+</html>
